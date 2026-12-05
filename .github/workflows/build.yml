@@ -45,6 +45,7 @@ jobs:
           npx cap add android
           J=android/app/src/main/java/com/js/manager
           cp native/*.java $J/
+          mkdir -p android/app/src/main/res/drawable && cp native/ic_stat_brief.xml android/app/src/main/res/drawable/
           npx @capacitor/assets generate --android || echo "아이콘 생성 건너뜀"
           npx cap sync android
 
@@ -53,6 +54,8 @@ jobs:
         run: |
           M=app/src/main/AndroidManifest.xml
           sed -i 's#</manifest>#    <queries>\n        <package android:name="com.family.ledger" />\n        <package android:name="com.js.oneulwork" />\n        <package android:name="com.js.travel" />\n        <provider android:authorities="com.family.ledger.hub" />\n        <provider android:authorities="com.js.oneulwork.hub" />\n        <provider android:authorities="com.js.travel.hub" />\n    </queries>\n</manifest>#' $M
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n</manifest>#' $M
+          sed -i 's#</application>#    <receiver android:name=".BriefReceiver" android:exported="false" />\n        <receiver android:name=".BootReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>\n    </application>#' $M
           cat $M
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" app/build.gradle
           sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
