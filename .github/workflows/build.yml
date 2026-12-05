@@ -1,0 +1,87 @@
+name: Build APK
+
+on:
+  push:
+    paths:
+      - 'js-manager.zip'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 압축 풀기
+        run: |
+          mkdir app
+          unzip -q js-manager.zip -d app
+          if [ ! -f app/package.json ]; then
+            d=$(dirname "$(find app -name package.json -not -path '*/node_modules/*' | head -1)")
+            cp -r "$d"/. app/
+          fi
+          ls app
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 패키지 설치
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      - name: 안드로이드 프로젝트 생성
+        working-directory: app
+        run: |
+          npx cap add android
+          J=android/app/src/main/java/com/js/manager
+          cp native/*.java $J/
+          npx @capacitor/assets generate --android || echo "아이콘 생성 건너뜀"
+          npx cap sync android
+
+      - name: 앱 연동 권한 · 버전
+        working-directory: app/android
+        run: |
+          M=app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <queries>\n        <package android:name="com.family.ledger" />\n        <package android:name="com.js.oneulwork" />\n        <package android:name="com.js.travel" />\n        <provider android:authorities="com.family.ledger.hub" />\n        <provider android:authorities="com.js.oneulwork.hub" />\n        <provider android:authorities="com.js.travel.hub" />\n    </queries>\n</manifest>#' $M
+          cat $M
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+
+      - name: APK 빌드
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: 서명
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          U=app/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          $BT/zipalign -f -p 4 $U aligned.apk
+          $BT/apksigner sign --ks app/manager.keystore --ks-key-alias manager \
+            --ks-pass pass:mgr12345 --key-pass pass:mgr12345 \
+            --out JSManager.apk aligned.apk
+          $BT/apksigner verify --print-certs JSManager.apk | grep SHA-256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JSManager-apk
+          path: JSManager.apk
+
+      - name: 릴리스에 올리기
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: JS매니저 v1.0.${{ github.run_number }}
+          files: JSManager.apk
+          make_latest: true
